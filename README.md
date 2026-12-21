@@ -10,7 +10,7 @@ RHEL 9.8 (x86_64) 用に、次の5パッケージを依存関係込みで取得�
 
 ## 成果物
 
-GitHub Release `v20261221` の asset にある。tar.gz は git 管理しない(リポジトリには README・install.sh だけを置く)。
+リポジトリの `dist/` に tar.gz をそのままコミットしている。同じファイルは GitHub Release `v20261221` の asset にもある。
 
 - `rhel98-offline-rpms-x86_64.tar.gz` (約 67 MB、RPM 132個 + repodata + install.sh)
 - `rhel98-offline-rpms-x86_64.tar.gz.sha256`
@@ -18,7 +18,14 @@ GitHub Release `v20261221` の asset にある。tar.gz は git 管理しない(
 取得例(インターネット側の端末で):
 
 ```bash
-gh release download v20261221 -R IshiudaShun/rhel98-offline-rpms
+# 方法1: リポジトリごと clone
+git clone https://github.com/IshiudaShun/rhel98-offline-rpms.git
+cd rhel98-offline-rpms/dist
+sha256sum -c rhel98-offline-rpms-x86_64.tar.gz.sha256
+
+# 方法2: tar.gz だけ取る
+curl -LO https://github.com/IshiudaShun/rhel98-offline-rpms/raw/main/dist/rhel98-offline-rpms-x86_64.tar.gz
+curl -LO https://github.com/IshiudaShun/rhel98-offline-rpms/raw/main/dist/rhel98-offline-rpms-x86_64.tar.gz.sha256
 sha256sum -c rhel98-offline-rpms-x86_64.tar.gz.sha256
 ```
 
@@ -136,7 +143,12 @@ gh release create v<日付> -R IshiudaShun/rhel98-offline-rpms \
   dist/rhel98-offline-rpms-x86_64.tar.gz dist/rhel98-offline-rpms-x86_64.tar.gz.sha256
 ```
 
-tar.gz は git にコミットしない(GitHub の 1 ファイル 100 MB 制限とリポジトリ肥大化を避けるため)。
+tar.gz は `dist/` にもコミットする(`.gitignore` で `dist/` を除外しているので `git add -f` が必要)。GitHub は 1 ファイル 100 MB を超えると push を拒否する。パッケージ追加で 100 MB を超えたら、git には入れず Release asset だけにする。古い tar.gz は履歴に残り続けるので、更新のたびにリポジトリが重くなる点にも注意。
+
+```bash
+git add -f dist/rhel98-offline-rpms-x86_64.tar.gz dist/rhel98-offline-rpms-x86_64.tar.gz.sha256
+git commit -m "Update bundle" && git push
+```
 
 ## 検証結果(2026-12-21)
 
