@@ -12,7 +12,7 @@ RHEL 9.8 (x86_64) 用に、次の5パッケージを依存関係込みで取得�
 
 リポジトリの `dist/` に tar.gz をそのままコミットしている。同じファイルは GitHub Release `v20261221` の asset にもある。
 
-- `rhel98-offline-rpms-x86_64.tar.gz` (約 67 MB、RPM 132個 + repodata + install.sh)
+- `rhel98-offline-rpms-x86_64.tar.gz` (約 79 MB、RPM 154個 + repodata + install.sh)
 - `rhel98-offline-rpms-x86_64.tar.gz.sha256`
 
 取得例(インターネット側の端末で):
@@ -34,7 +34,7 @@ tar.gz の中身:
 ```
 rhel98-offline-rpms/
 ├── install.sh   # オフラインインストール用スクリプト
-└── rpms/        # RPM 132個 + repodata/(createrepo_c 済みのローカルリポジトリ)
+└── rpms/        # RPM 154個 + repodata/(createrepo_c 済みのローカルリポジトリ)
 ```
 
 ## インストール手順(閉域側の RHEL 9.8)
@@ -99,7 +99,8 @@ dnf install -y --downloadonly \
   --setopt=install_weak_deps=False \
   --nogpgcheck \
   --downloaddir=$PWD/rpms \
-  podman jq bind-utils httpd-tools cloud-utils-growpart
+  podman jq bind-utils httpd-tools cloud-utils-growpart \
+  container-selinux passt-selinux glibc-gconv-extra
 ```
 
 ポイント:
@@ -108,6 +109,19 @@ dnf install -y --downloadonly \
 - `--releasever=9.8` が必須。`9` のままだと CDN の最新ストリーム(作成時点で 9.9)から取得され、`el9_9` のパッケージが混ざる。`9.8` 指定時の取得元は `https://cdn.redhat.com/content/dist/rhel9/9.8/x86_64/{baseos,appstream}/os/`。
 - `--disableplugin=subscription-manager,product-id` を付ける。作成ホストでは `dnf makecache --timer` が subscription-manager 処理で固まっており、プラグイン有効だと dnf が無応答になった。リポジトリ定義とエンタイトルメント証明書はホストの `/etc/yum.repos.d/redhat.repo` から読むので、プラグインなしでも取得できる。
 - `--nogpgcheck` は空の installroot に GPG 鍵がないため。署名検証はインストール時に行う。
+- **条件付き依存(rich dependency)は空の installroot では取得されない。** 例えば podman は `(container-selinux if selinux-policy)` を要求するが、空の installroot には selinux-policy がないので container-selinux は落ちてこない。一方、実機の RHEL には selinux-policy が入っているため、閉域でのインストール時に container-selinux が足りなくなる(初版の RPM 132個版で実際に指摘された)。そのため、条件付き依存の対象を明示的にダウンロード対象へ加えている。
+
+  | 要求元 | 条件付き依存 | 明示追加したもの |
+  |---|---|---|
+  | podman / containers-common | `container-selinux if selinux-policy` | container-selinux |
+  | passt | `passt-selinux if selinux-policy-targeted` | passt-selinux |
+  | glibc | `glibc-gconv-extra if redhat-rpm-config` | glibc-gconv-extra |
+
+  パッケージを追加したら、取得後に次のコマンドで条件付き依存を洗い出し、条件の対象が実機に入りうるものなら同様に追加する:
+
+  ```bash
+  for f in rpms/*.rpm; do rpm -qp --requires "$f" 2>/dev/null | grep -E ' if | unless ' | sed "s|^|$(basename "$f"): |"; done
+  ```
 
 ### 2. repodata を作る
 
@@ -152,8 +166,9 @@ git commit -m "Update bundle" && git push
 
 ## 検証結果(2026-12-21)
 
-`registry.access.redhat.com/ubi9/ubi:9.8` を `--network=none` で起動し、tar.gz の展開と install.sh を実行した。
+`registry.access.redhat.com/ubi9/ubi:9.8` で tar.gz の展開と install.sh を実行した。install.sh は同梱リポジトリ以外をすべて無効化する。
 
-- 38 パッケージが新規インストールされ、GPG 署名検証も通過した。
+- A: selinux-policy なし・`--network=none`。38 パッケージが新規インストールされ、GPG 署名検証も通過した。
+- B: 先に selinux-policy-targeted を入れた状態(実機 RHEL 相当)。40 パッケージが入り、container-selinux と passt-selinux も同梱リポジトリから入った。
 - `podman --version`(5.8.2)、`jq --version`(1.6)、`dig -v`(9.16.23-RH)、`htpasswd -nbB`、`growpart --help` がすべて動作した。
 - 実機(VM)の RHEL 9.8 minimal インストール環境では未検証。
